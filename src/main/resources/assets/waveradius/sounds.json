@@ -1,0 +1,8 @@
+{
+  "radar_ping": {
+    "subtitle": "sounds.waveradius.radar_ping",
+    "sounds": [
+      "waveradius:radar_ping"
+    ]
+  }
+}
