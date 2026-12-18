@@ -8,12 +8,19 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
+import net.minecraft.util.Mth;
 
 import java.util.Locale;
 
 public class RadarHudLayer implements LayeredDraw.Layer {
 
     private static final int BASE_HUD_RADIUS = 42;
+    private static final float BG_PADDING = 4.0f;
+    private static final int MARGIN = 16;
+    private static final float CARDINAL_OFFSET = 8.5f;
+    private static final float CARDINAL_TEXT_SCALE = 0.85f;
+    private static final float CARDINAL_TEXT_PADDING = 4.5f;
+    private static final float LABEL_TEXT_SCALE = 0.75f;
 
     @Override
     public void render(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
@@ -31,46 +38,55 @@ public class RadarHudLayer implements LayeredDraw.Layer {
         int screenHeight = guiGraphics.guiHeight();
 
         float hudScale = RadarConfig.HUD_SCALE.get().floatValue();
-        int physicalRadius = Math.round(BASE_HUD_RADIUS * hudScale);
-        int margin = 16;
+        boolean showCardinals = RadarConfig.SHOW_CARDINALS.get();
+
+        float fullLocalRadius = BASE_HUD_RADIUS + BG_PADDING;
+        if (showCardinals) {
+            float cardinalExtent = BASE_HUD_RADIUS + CARDINAL_OFFSET + CARDINAL_TEXT_PADDING;
+            fullLocalRadius = Math.max(fullLocalRadius, cardinalExtent);
+        }
+
+        int physicalFull = (int) Math.ceil(fullLocalRadius * hudScale);
 
         int offsetX = RadarConfig.getHudOffsetX();
         int offsetY = RadarConfig.getHudOffsetY();
         RadarConfig.HudCorner corner = RadarConfig.getHudCorner();
 
-        int cx;
-        int cy;
+        int desiredCx;
+        int desiredCy;
         switch (corner) {
             case TOP_LEFT -> {
-                cx = physicalRadius + margin + offsetX;
-                cy = physicalRadius + margin + offsetY;
+                desiredCx = physicalFull + MARGIN + offsetX;
+                desiredCy = physicalFull + MARGIN + offsetY;
             }
             case BOTTOM_RIGHT -> {
-                cx = screenWidth - physicalRadius - margin + offsetX;
-                cy = screenHeight - physicalRadius - margin + offsetY;
+                desiredCx = screenWidth - physicalFull - MARGIN + offsetX;
+                desiredCy = screenHeight - physicalFull - MARGIN + offsetY;
             }
             case BOTTOM_LEFT -> {
-                cx = physicalRadius + margin + offsetX;
-                cy = screenHeight - physicalRadius - margin + offsetY;
+                desiredCx = physicalFull + MARGIN + offsetX;
+                desiredCy = screenHeight - physicalFull - MARGIN + offsetY;
             }
             case TOP_RIGHT -> {
-                cx = screenWidth - physicalRadius - margin + offsetX;
-                cy = physicalRadius + margin + offsetY;
+                desiredCx = screenWidth - physicalFull - MARGIN + offsetX;
+                desiredCy = physicalFull + MARGIN + offsetY;
             }
             default -> {
-                cx = screenWidth - physicalRadius - margin + offsetX;
-                cy = physicalRadius + margin + offsetY;
+                desiredCx = screenWidth - physicalFull - MARGIN + offsetX;
+                desiredCy = physicalFull + MARGIN + offsetY;
             }
         }
+
+        int cx = clampCenter(desiredCx, physicalFull, screenWidth);
+        int cy = clampCenter(desiredCy, physicalFull, screenHeight);
 
         guiGraphics.pose().pushPose();
         guiGraphics.pose().translate(cx, cy, 0);
         guiGraphics.pose().scale(hudScale, hudScale, 1.0f);
 
-        RadarRenderer.fillCircle(guiGraphics, 0f, 0f, BASE_HUD_RADIUS + 4f, 0x88000000);
+        RadarRenderer.fillCircle(guiGraphics, 0f, 0f, BASE_HUD_RADIUS + BG_PADDING, 0x88000000);
 
         int ringCount = RadarConfig.getRingCount();
-
         for (int i = 1; i <= ringCount; i++) {
             float fraction = (float) i / ringCount;
             float ringRadius = BASE_HUD_RADIUS * fraction;
@@ -80,7 +96,18 @@ public class RadarHudLayer implements LayeredDraw.Layer {
             RadarRenderer.fillCircleOutline(guiGraphics, 0f, 0f, ringRadius, thickness, color);
         }
 
-        RadarRenderer.fillCircle(guiGraphics, 0f, 0f, 2.5f, 0xFF00FF88);
+        double effectiveRange = RadarConfig.getEffectiveRange();
+        Font font = mc.font;
+        for (int i = 1; i <= ringCount; i++) {
+            float fraction = (float) i / ringCount;
+            int ringY = Math.round(BASE_HUD_RADIUS * fraction);
+            double labelDist = effectiveRange * i / ringCount;
+            drawRingLabel(guiGraphics, font, 0, ringY, labelDist);
+        }
+
+        if (showCardinals) {
+            drawCardinals(guiGraphics, font, BASE_HUD_RADIUS, mc.player.getYRot(), RadarConfig.ROTATE_WITH_PLAYER.get());
+        }
 
         int ticksSince = state.getTicksSinceLastPulse();
         int interval = RadarConfig.PULSE_INTERVAL.get();
@@ -99,21 +126,16 @@ public class RadarHudLayer implements LayeredDraw.Layer {
                 mc.player.getX(), mc.player.getY(), mc.player.getZ()
         );
 
-        double effectiveRange = RadarConfig.getEffectiveRange();
-        Font font = mc.font;
-
-        for (int i = 1; i <= ringCount; i++) {
-            float fraction = (float) i / ringCount;
-            int ringY = Math.round(BASE_HUD_RADIUS * fraction);
-            double labelDist = effectiveRange * i / ringCount;
-            drawRingLabel(guiGraphics, font, 0, ringY, labelDist);
-        }
-
-        if (RadarConfig.SHOW_CARDINALS.get()) {
-            drawCardinals(guiGraphics, font, BASE_HUD_RADIUS, mc.player.getYRot(), RadarConfig.ROTATE_WITH_PLAYER.get());
-        }
+        RadarRenderer.fillCircle(guiGraphics, 0f, 0f, 2.5f, 0xFF00FF88);
 
         guiGraphics.pose().popPose();
+    }
+
+    private static int clampCenter(int desired, int halfExtent, int screenSize) {
+        if (halfExtent * 2 > screenSize) {
+            return screenSize / 2;
+        }
+        return Mth.clamp(desired, halfExtent, screenSize - halfExtent);
     }
 
     private static void drawCardinals(GuiGraphics g, Font font, int hudRadius, float playerYawDeg, boolean rotateWithPlayer) {
@@ -149,10 +171,10 @@ public class RadarHudLayer implements LayeredDraw.Layer {
                 RadarRenderer.fillCircle(g, (float) (sx * t), (float) (sy * t), 1.1f, 0xCCFFFFFF);
             }
 
-            float labelRadius = hudRadius + 8.5f;
+            float labelRadius = hudRadius + CARDINAL_OFFSET;
             g.pose().pushPose();
             g.pose().translate((float) (sx * labelRadius), (float) (sy * labelRadius), 0);
-            g.pose().scale(0.85f, 0.85f, 1.0f);
+            g.pose().scale(CARDINAL_TEXT_SCALE, CARDINAL_TEXT_SCALE, 1.0f);
             String text = names[i];
             int width = font.width(text);
             g.drawString(font, text, -width / 2, -font.lineHeight / 2, 0xFFFFFFFF, true);
@@ -165,7 +187,7 @@ public class RadarHudLayer implements LayeredDraw.Layer {
 
         g.pose().pushPose();
         g.pose().translate(cx, ringY, 0);
-        g.pose().scale(0.75f, 0.75f, 1.0f);
+        g.pose().scale(LABEL_TEXT_SCALE, LABEL_TEXT_SCALE, 1.0f);
 
         int width = font.width(text);
         g.drawString(font, text, -width / 2, -font.lineHeight / 2, 0xA8FFFFFF, true);

@@ -106,12 +106,20 @@ public class RadarRenderer {
 
             float radius = Math.max(0.8f, (baseSize * sizeFactor) * 0.5f);
 
+            float distPx = (float) Math.sqrt(bx * bx + bz * bz);
+            float maxRadius = Math.max(0.5f, hudRadius - 0.5f - distPx);
+            radius = Math.min(radius, maxRadius);
+
             if (haloEnabled && blip.speedFactor > 0.05f) {
                 float speedSq = blip.speedFactor * blip.speedFactor;
                 float haloRadius = radius + 2.0f + radius * 1.2f * speedSq;
-                int haloAlpha = Mth.clamp((int) (fade * 140.0f * blip.speedFactor), 0, 255);
-                int haloColor = (haloAlpha << 24) | 0xC8C8C8;
-                fillCircleOutline(g, bx, bz, haloRadius, 1.2f, haloColor);
+                float maxHaloRadius = Math.max(0f, hudRadius - 0.5f - distPx);
+                haloRadius = Math.min(haloRadius, maxHaloRadius);
+                if (haloRadius > 0.5f) {
+                    int haloAlpha = Mth.clamp((int) (fade * 140.0f * blip.speedFactor), 0, 255);
+                    int haloColor = (haloAlpha << 24) | 0xC8C8C8;
+                    fillCircleOutline(g, bx, bz, haloRadius, 1.2f, haloColor);
+                }
             }
 
             fillCircle(g, bx, bz, radius, color);
