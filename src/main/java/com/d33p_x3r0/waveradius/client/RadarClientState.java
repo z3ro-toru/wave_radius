@@ -15,16 +15,25 @@ import java.util.*;
 public final class RadarClientState {
     public static class Blip {
         public final UUID uuid;
-        public final double relX;
-        public final double relZ;
-        public final double deltaY;
+        public final double worldX;
+        public final double worldY;
+        public final double worldZ;
+        public final double snapshotRelX;
+        public final double snapshotRelZ;
+        public final double snapshotDeltaY;
         public final float speedFactor;
 
-        public Blip(UUID uuid, double relX, double relZ, double deltaY, float speedFactor) {
+        public Blip(UUID uuid,
+                    double worldX, double worldY, double worldZ,
+                    double snapshotRelX, double snapshotRelZ, double snapshotDeltaY,
+                    float speedFactor) {
             this.uuid = uuid;
-            this.relX = relX;
-            this.relZ = relZ;
-            this.deltaY = deltaY;
+            this.worldX = worldX;
+            this.worldY = worldY;
+            this.worldZ = worldZ;
+            this.snapshotRelX = snapshotRelX;
+            this.snapshotRelZ = snapshotRelZ;
+            this.snapshotDeltaY = snapshotDeltaY;
             this.speedFactor = speedFactor;
         }
     }
@@ -85,6 +94,7 @@ public final class RadarClientState {
             prevRelPositions.clear();
             blips.clear();
             ticksSinceLastPulse = 0;
+            wasActive = false;
         }
         lastDimension = level.dimension();
 
@@ -103,7 +113,8 @@ public final class RadarClientState {
             ticksSinceLastPulse = 0;
             prevRelPositions.clear();
             blips.clear();
-            performPulse(player);
+            // Тихий скан: заполняем историю позиций, но не показываем цели и не играем звук.
+            RadarScanner.scan(player, prevRelPositions, false);
         }
 
         ticksSinceLastPulse++;
@@ -116,7 +127,7 @@ public final class RadarClientState {
     }
 
     private void performPulse(LocalPlayer player) {
-        List<Blip> found = RadarScanner.scan(player, prevRelPositions);
+        List<Blip> found = RadarScanner.scan(player, prevRelPositions, true);
         blips.clear();
         for (Blip b : found) {
             blips.put(b.uuid, b);

@@ -10,17 +10,15 @@ public class RadarRenderer {
     public static void renderBlips(
             GuiGraphics g, int hudRadius,
             int ticksSincePulse, int pulseInterval,
-            float playerYawDeg, boolean rotateWithPlayer
+            float playerYawDeg, boolean rotateWithPlayer,
+            double playerX, double playerY, double playerZ
     ) {
         RadarClientState state = RadarClientState.get();
         if (state.getBlips().isEmpty()) {
             return;
         }
 
-        double baseRadius = RadarConfig.BASE_RADIUS.get();
-        double configuredRange = RadarConfig.DISPLAY_RANGE.get();
-        double worldRange = configuredRange > 0.0 ? configuredRange : baseRadius;
-
+        double worldRange = RadarConfig.getEffectiveRange();
         float scale = (float) (hudRadius / worldRange);
 
         float fade = 1.0f - Mth.clamp(ticksSincePulse / (float) Math.max(1, pulseInterval), 0.0f, 1.0f);
@@ -34,14 +32,26 @@ public class RadarRenderer {
         float aboveFactor = RadarConfig.BLIP_SIZE_ABOVE_FACTOR.get().floatValue();
         float belowFactor = RadarConfig.BLIP_SIZE_BELOW_FACTOR.get().floatValue();
         boolean haloEnabled = RadarConfig.HALO_ENABLED.get();
+        RadarConfig.BlipMode blipMode = RadarConfig.getBlipMode();
 
         double yawRad = Math.toRadians(playerYawDeg);
         double sinYaw = Math.sin(yawRad);
         double cosYaw = Math.cos(yawRad);
 
         for (RadarClientState.Blip blip : state.getBlips().values()) {
-            double relX = blip.relX;
-            double relZ = blip.relZ;
+            double relX;
+            double relZ;
+            double deltaY;
+
+            if (blipMode == RadarConfig.BlipMode.LIVE) {
+                relX = blip.worldX - playerX;
+                relZ = blip.worldZ - playerZ;
+                deltaY = blip.worldY - playerY;
+            } else {
+                relX = blip.snapshotRelX;
+                relZ = blip.snapshotRelZ;
+                deltaY = blip.snapshotDeltaY;
+            }
 
             double screenX;
             double screenY;
@@ -65,8 +75,8 @@ public class RadarRenderer {
             float bx = (float) (screenX * scale);
             float bz = (float) (screenY * scale);
 
-            float deltaY = (float) blip.deltaY;
-            float absY = Math.abs(deltaY);
+            float dy = (float) deltaY;
+            float absY = Math.abs(dy);
 
             float tY = Mth.clamp((absY - neutral) / Math.max(1.0f, heightRange - neutral), 0.0f, 1.0f);
 
@@ -75,7 +85,7 @@ public class RadarRenderer {
             if (absY < neutral) {
                 hue = 0.33f;
                 saturation = 0.65f;
-            } else if (deltaY > 0) {
+            } else if (dy > 0) {
                 hue = 0.33f - 0.33f * tY;
                 saturation = 0.65f + 0.35f * tY;
             } else {
@@ -88,9 +98,9 @@ public class RadarRenderer {
             int color = (alpha << 24) | rgb;
 
             float sizeFactor = 1.0f;
-            if (deltaY > neutral) {
+            if (dy > neutral) {
                 sizeFactor = 1.0f + (aboveFactor - 1.0f) * tY;
-            } else if (deltaY < -neutral) {
+            } else if (dy < -neutral) {
                 sizeFactor = 1.0f + (belowFactor - 1.0f) * tY;
             }
 

@@ -20,7 +20,10 @@ public class RadarHudLayer implements LayeredDraw.Layer {
         Minecraft mc = Minecraft.getInstance();
         RadarClientState state = RadarClientState.get();
 
-        if (mc.player == null || !state.isRadarPresent()) {
+        if (mc.player == null
+                || mc.player.isSpectator()
+                || mc.player.isDeadOrDying()
+                || !state.isRadarPresent()) {
             return;
         }
 
@@ -33,24 +36,24 @@ public class RadarHudLayer implements LayeredDraw.Layer {
 
         int offsetX = RadarConfig.getHudOffsetX();
         int offsetY = RadarConfig.getHudOffsetY();
-        String corner = RadarConfig.getHudCornerName();
+        RadarConfig.HudCorner corner = RadarConfig.getHudCorner();
 
         int cx;
         int cy;
         switch (corner) {
-            case "TOP_LEFT" -> {
+            case TOP_LEFT -> {
                 cx = physicalRadius + margin + offsetX;
                 cy = physicalRadius + margin + offsetY;
             }
-            case "BOTTOM_RIGHT" -> {
+            case BOTTOM_RIGHT -> {
                 cx = screenWidth - physicalRadius - margin + offsetX;
                 cy = screenHeight - physicalRadius - margin + offsetY;
             }
-            case "BOTTOM_LEFT" -> {
+            case BOTTOM_LEFT -> {
                 cx = physicalRadius + margin + offsetX;
                 cy = screenHeight - physicalRadius - margin + offsetY;
             }
-            case "TOP_RIGHT" -> {
+            case TOP_RIGHT -> {
                 cx = screenWidth - physicalRadius - margin + offsetX;
                 cy = physicalRadius + margin + offsetY;
             }
@@ -66,9 +69,16 @@ public class RadarHudLayer implements LayeredDraw.Layer {
 
         RadarRenderer.fillCircle(guiGraphics, 0f, 0f, BASE_HUD_RADIUS + 4f, 0x88000000);
 
-        RadarRenderer.fillCircleOutline(guiGraphics, 0f, 0f, BASE_HUD_RADIUS, 1.2f, 0x33FFFFFF);
-        RadarRenderer.fillCircleOutline(guiGraphics, 0f, 0f, BASE_HUD_RADIUS * 2f / 3f, 1.0f, 0x22FFFFFF);
-        RadarRenderer.fillCircleOutline(guiGraphics, 0f, 0f, BASE_HUD_RADIUS * 1f / 3f, 1.0f, 0x22FFFFFF);
+        int ringCount = RadarConfig.getRingCount();
+
+        for (int i = 1; i <= ringCount; i++) {
+            float fraction = (float) i / ringCount;
+            float ringRadius = BASE_HUD_RADIUS * fraction;
+            boolean isOuter = (i == ringCount);
+            float thickness = isOuter ? 1.2f : 1.0f;
+            int color = isOuter ? 0x33FFFFFF : 0x22FFFFFF;
+            RadarRenderer.fillCircleOutline(guiGraphics, 0f, 0f, ringRadius, thickness, color);
+        }
 
         RadarRenderer.fillCircle(guiGraphics, 0f, 0f, 2.5f, 0xFF00FF88);
 
@@ -85,15 +95,19 @@ public class RadarHudLayer implements LayeredDraw.Layer {
 
         RadarRenderer.renderBlips(
                 guiGraphics, BASE_HUD_RADIUS, ticksSince, interval,
-                mc.player.getYRot(), RadarConfig.ROTATE_WITH_PLAYER.get()
+                mc.player.getYRot(), RadarConfig.ROTATE_WITH_PLAYER.get(),
+                mc.player.getX(), mc.player.getY(), mc.player.getZ()
         );
 
-        double baseRadius = RadarConfig.BASE_RADIUS.get();
+        double effectiveRange = RadarConfig.getEffectiveRange();
         Font font = mc.font;
 
-        drawRingLabel(guiGraphics, font, 0, Math.round(BASE_HUD_RADIUS / 3f), baseRadius / 3.0);
-        drawRingLabel(guiGraphics, font, 0, Math.round(BASE_HUD_RADIUS * 2f / 3f), baseRadius * 2.0 / 3.0);
-        drawRingLabel(guiGraphics, font, 0, BASE_HUD_RADIUS, baseRadius);
+        for (int i = 1; i <= ringCount; i++) {
+            float fraction = (float) i / ringCount;
+            int ringY = Math.round(BASE_HUD_RADIUS * fraction);
+            double labelDist = effectiveRange * i / ringCount;
+            drawRingLabel(guiGraphics, font, 0, ringY, labelDist);
+        }
 
         if (RadarConfig.SHOW_CARDINALS.get()) {
             drawCardinals(guiGraphics, font, BASE_HUD_RADIUS, mc.player.getYRot(), RadarConfig.ROTATE_WITH_PLAYER.get());
@@ -105,10 +119,10 @@ public class RadarHudLayer implements LayeredDraw.Layer {
     private static void drawCardinals(GuiGraphics g, Font font, int hudRadius, float playerYawDeg, boolean rotateWithPlayer) {
         String[] names = {"N", "E", "S", "W"};
         double[][] worldDirs = {
-                {0.0, -1.0}, // North
-                {1.0, 0.0},  // East
-                {0.0, 1.0},  // South
-                {-1.0, 0.0}  // West
+                {0.0, -1.0},
+                {1.0, 0.0},
+                {0.0, 1.0},
+                {-1.0, 0.0}
         };
 
         double yawRad = Math.toRadians(playerYawDeg);
@@ -131,12 +145,10 @@ public class RadarHudLayer implements LayeredDraw.Layer {
                 sy = relZ;
             }
 
-            // Риска поперёк внешнего кольца
             for (float t = hudRadius - 2.0f; t <= hudRadius + 2.0f; t += 1.0f) {
                 RadarRenderer.fillCircle(g, (float) (sx * t), (float) (sy * t), 1.1f, 0xCCFFFFFF);
             }
 
-            // Буква снаружи кольца
             float labelRadius = hudRadius + 8.5f;
             g.pose().pushPose();
             g.pose().translate((float) (sx * labelRadius), (float) (sy * labelRadius), 0);
@@ -162,7 +174,7 @@ public class RadarHudLayer implements LayeredDraw.Layer {
     }
 
     private static String formatDistance(double dist) {
-        if (dist >= 10.0 || Math.abs(dist - Math.round(dist)) < 0.05) {
+        if (dist >= 1.0) {
             return String.valueOf(Math.round(dist));
         }
         return String.format(Locale.ROOT, "%.1f", dist);

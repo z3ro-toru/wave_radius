@@ -17,6 +17,7 @@
 
 package com.d33p_x3r0.waveradius;
 
+import com.d33p_x3r0.waveradius.client.RadarScanner;
 import com.d33p_x3r0.waveradius.client.hud.RadarHudLayer;
 import com.d33p_x3r0.waveradius.config.RadarConfig;
 import com.d33p_x3r0.waveradius.registry.ModItems;
@@ -28,6 +29,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
@@ -50,6 +52,7 @@ public class WaveRadiusMod {
 
         modEventBus.addListener(this::addCreativeTab);
         modEventBus.addListener(this::registerGuiLayers);
+        modEventBus.addListener(this::onConfigReload);
     }
 
     private void addCreativeTab(BuildCreativeModeTabContentsEvent event) {
@@ -63,5 +66,11 @@ public class WaveRadiusMod {
                 ResourceLocation.fromNamespaceAndPath(MOD_ID, "radar"),
                 new RadarHudLayer()
         );
+    }
+
+    private void onConfigReload(ModConfigEvent event) {
+        if (MOD_ID.equals(event.getConfig().getModId())) {
+            RadarScanner.invalidateCache();
+        }
     }
 }

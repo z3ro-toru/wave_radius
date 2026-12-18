@@ -6,6 +6,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -13,6 +14,13 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 public class RadarScanner {
+
+    private static Set<ResourceLocation> cachedTriggerIds = null;
+    private static final RandomSource RANDOM = RandomSource.create();
+
+    public static void invalidateCache() {
+        cachedTriggerIds = null;
+    }
 
     public static boolean hasRadar(Player player) {
         Set<ResourceLocation> triggerIds = collectTriggerIds();
@@ -31,6 +39,9 @@ public class RadarScanner {
     }
 
     private static Set<ResourceLocation> collectTriggerIds() {
+        if (cachedTriggerIds != null) {
+            return cachedTriggerIds;
+        }
         Set<ResourceLocation> ids = new HashSet<>();
         ids.add(ModItems.WAVE_RADAR.getId());
 
@@ -41,7 +52,8 @@ public class RadarScanner {
                 ids.add(id);
             }
         }
-        return ids;
+        cachedTriggerIds = Collections.unmodifiableSet(ids);
+        return cachedTriggerIds;
     }
 
     private static boolean isTriggerItem(ItemStack stack, Set<ResourceLocation> triggerIds) {
@@ -52,14 +64,27 @@ public class RadarScanner {
         return triggerIds.contains(id);
     }
 
-    public static List<RadarClientState.Blip> scan(LocalPlayer player, Map<UUID, Vec3> prevRelPositions) {
+    public static List<RadarClientState.Blip> scan(
+            LocalPlayer player,
+            Map<UUID, Vec3> prevRelPositions,
+            boolean detect
+    ) {
         List<RadarClientState.Blip> result = new ArrayList<>();
+        Map<UUID, Vec3> nextPositions = new HashMap<>();
         Vec3 playerPos = player.position();
 
         double baseRadius = RadarConfig.BASE_RADIUS.get();
-        double threshold = RadarConfig.MOVEMENT_THRESHOLD.get();
-        double speedReference = RadarConfig.SPEED_REFERENCE.get();
         double exponent = RadarConfig.RADIUS_EXPONENT.get();
+
+        RadarConfig.SpeedMode speedMode = RadarConfig.getSpeedMode();
+        double thresholdPerPulse = RadarConfig.MOVEMENT_THRESHOLD.get();
+        double referencePerPulse = RadarConfig.SPEED_REFERENCE.get();
+        double thresholdBps = RadarConfig.MOVEMENT_THRESHOLD_BPS.get();
+        double referenceBps = RadarConfig.SPEED_REFERENCE_BPS.get();
+        double pulseSeconds = Math.max(0.05, RadarConfig.PULSE_INTERVAL.get() / 20.0);
+
+        boolean errorEnabled = RadarConfig.isErrorEnabled();
+        double errorStrength = RadarConfig.getErrorStrength();
 
         for (Player target : player.level().players()) {
             if (target == player || target.isSpectator()) {
@@ -67,42 +92,72 @@ public class RadarScanner {
             }
 
             Vec3 currentRel = target.position().subtract(playerPos);
-            Vec3 prevRel = prevRelPositions.get(target.getUUID());
-            prevRelPositions.put(target.getUUID(), currentRel);
-
             double dist2D = Math.sqrt(currentRel.x * currentRel.x + currentRel.z * currentRel.z);
             if (dist2D > baseRadius) {
                 continue;
             }
 
-            double d;
-            if (prevRel == null) {
-                d = speedReference;
-            } else {
-                d = currentRel.distanceTo(prevRel);
-            }
+            nextPositions.put(target.getUUID(), currentRel);
 
-            if (d < threshold) {
+            if (!detect) {
                 continue;
             }
 
-            double speedFactor = Mth.clamp(d / speedReference, 0.0, 1.0);
+            Vec3 prevRel = prevRelPositions.get(target.getUUID());
+            if (prevRel == null) {
+                continue;
+            }
+
+            double rawD = currentRel.distanceTo(prevRel);
+
+            double measured;
+            double threshold;
+            double reference;
+            if (speedMode == RadarConfig.SpeedMode.PER_SECOND) {
+                measured = rawD / pulseSeconds;
+                threshold = thresholdBps;
+                reference = referenceBps;
+            } else {
+                measured = rawD;
+                threshold = thresholdPerPulse;
+                reference = referencePerPulse;
+            }
+
+            if (errorEnabled && errorStrength > 0.0) {
+                double noise = (RANDOM.nextDouble() * 2.0 - 1.0) * errorStrength;
+                measured *= (1.0 + noise);
+            }
+
+            if (measured < threshold) {
+                continue;
+            }
+
+            double speedFactor = Mth.clamp(measured / Math.max(0.0001, reference), 0.0, 1.0);
             double effectiveRadius = baseRadius * Math.pow(speedFactor, exponent);
+
+            if (errorEnabled && errorStrength > 0.0) {
+                double noise = (RANDOM.nextDouble() * 2.0 - 1.0) * errorStrength;
+                effectiveRadius *= (1.0 + noise);
+            }
 
             if (dist2D > effectiveRadius) {
                 continue;
             }
 
-            double deltaY = currentRel.y;
             result.add(new RadarClientState.Blip(
                     target.getUUID(),
+                    target.getX(),
+                    target.getY(),
+                    target.getZ(),
                     currentRel.x,
                     currentRel.z,
-                    deltaY,
+                    currentRel.y,
                     (float) speedFactor
             ));
         }
 
+        prevRelPositions.clear();
+        prevRelPositions.putAll(nextPositions);
         return result;
     }
 }
