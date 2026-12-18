@@ -4,8 +4,10 @@ license="GPL-3.0-or-later"
 
 [[mods]]
 modId="waveradius"
-version="1.0.0"
+version="1.1.0"
 displayName="Wave Radius"
+authors="d33p_x3r0"
+credits="AI coding assistant (code generation); architecture, mechanics and design by d33p_x3r0"
 description="Pulse-based movement radar with HUD."
 
 [[dependencies.waveradius]]
